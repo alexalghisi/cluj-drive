@@ -86,6 +86,13 @@ try {
   });
   assert.ok(driven.entered, 'entered car');
   assert.ok(driven.moved > 5, `drove ${driven.moved} m`);
+  // wheels turn with the distance driven and the front ones steer
+  const wheels = await page.evaluate(() => {
+    const g = window.clujDrive, car = g.player.car, spin = car.spin;
+    g.keys.add('KeyD'); g.step(0.5); g.keys.delete('KeyD');
+    return { spin, steer: car.steer };
+  });
+  assert.ok(wheels.spin > 10 && wheels.steer < -0.3, `spin ${wheels.spin}, steer ${wheels.steer}`);
   await page.evaluate(() => window.clujDrive.step(0.1));
   assert.equal(await page.$eval('#speed', (e) => e.hidden), false);
   await page.screenshot({ path: join(ROOT, 'test/shots/3-driving.png') });

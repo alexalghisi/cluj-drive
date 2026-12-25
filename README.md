@@ -16,6 +16,7 @@ Joc 3D open-world în browser, pe harta reală a centrului Cluj-Napoca. Străzil
 - aduni bonusuri de pe străzi; minimapa îți arată unde ești și unde e livrarea
 - ciclu zi/noapte: apus, stele, ferestre și felinare aprinse, faruri; tasta `T` (sau atingi ceasul) sare 3 ore
 - pietoni pe trotuare, trafic, umbre, reflexii, acoperișuri de țiglă
+- mașini sedan, hatchback și SUV cu roți care se învârt și virează; copaci cu frunziș, ramuri și scoarță
 
 ## Controale
 

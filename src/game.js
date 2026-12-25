@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { parseOSM, overpassQuery, worldBounds, Grid, pointInPoly, distToSeg, buildGraph } from './geo.js';
-import { buildWorld, makeCar, makePerson, makeBeacon, makePickup } from './world.js';
+import { buildWorld, makeCar, makeWheels, makePerson, makeBeacon, makePickup } from './world.js';
 
 const JACKETS = ['#8f2d2d', '#2f6b45', '#6b4a8f', '#b0872b', '#3a3f4a', '#c9c4b8', '#1f6f7a', '#a34a7a'];
 
@@ -111,7 +111,7 @@ function start(data) {
   const addCar = (props) => {
     const mesh = makeCar(cars.length);
     scene.add(mesh);
-    const car = { x: 0, z: 0, h: 0, speed: 0, ai: null, mesh, ...props };
+    const car = { x: 0, z: 0, h: 0, speed: 0, spin: 0, steer: 0, ai: null, mesh, ...props };
     cars.push(car);
     return car;
   };
@@ -132,6 +132,8 @@ function start(data) {
     if (!blocked(x, z)) addCar({ x, z, h: Math.atan2(ux, uz) });
   }
   addCar({ x: spawn.x - 2, z: spawn.z - 3, h: 0.4 });
+  const wheels = makeWheels(cars.length);
+  scene.add(wheels.mesh);
 
   function driveAI(car, dt) {
     const r = car.ai;
@@ -326,6 +328,7 @@ function start(data) {
     else car.speed -= Math.sign(car.speed) * Math.min(Math.abs(car.speed), 2.5 * dt);
     if (braking || keys.has('Space')) car.speed -= Math.sign(car.speed) * Math.min(Math.abs(car.speed), 26 * dt);
     car.speed = clamp(car.speed, -8, 30);
+    car.steer += (-ix * 0.5 - car.steer) * Math.min(1, 10 * dt);
     const v = Math.abs(car.speed);
     car.h -= ix * Math.min(1, v / 4) * (2 / (1 + v / 13)) * dt * Math.sign(car.speed || 1);
     const nx = car.x + Math.sin(car.h) * car.speed * dt, nz = car.z + Math.cos(car.h) * car.speed * dt;
@@ -476,11 +479,13 @@ function start(data) {
     time += dt;
     if (player.car) drive(player.car, dt);
     else walk(dt);
-    for (const c of cars) {
+    cars.forEach((c, i) => {
       if (c.ai) driveAI(c, dt);
       c.mesh.position.set(c.x, 0, c.z);
       c.mesh.rotation.y = c.h;
-    }
+      c.spin += (c.speed * dt) / c.mesh.userData.spec.r;
+      wheels.place(i, c);
+    });
     for (const w of walkers) walkAI(w, dt);
     const lights = player.car ? Math.min(1, world.state.night * 3) : 0;
     headlight.intensity = 1400 * lights;
