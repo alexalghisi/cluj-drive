@@ -12,6 +12,8 @@ Joc 3D open-world în browser, pe harta reală a centrului Cluj-Napoca. Străzil
 - urci în orice mașină, parcată sau din trafic, și conduci
 - faci livrări la locuri reale din oraș (cafenele, muzee, hoteluri) pentru bani
 - aduni bonusuri de pe străzi; minimapa îți arată unde ești și unde e livrarea
+- ciclu zi/noapte: apus, stele, ferestre și felinare aprinse, faruri; tasta `T` (sau atingi ceasul) sare 3 ore
+- pietoni pe trotuare, trafic, umbre, reflexii, acoperișuri de țiglă
 
 ## Controale
 
@@ -21,6 +23,7 @@ Joc 3D open-world în browser, pe harta reală a centrului Cluj-Napoca. Străzil
 | Alergare | `Shift` | automat |
 | Urcă / coboară | `F` | butonul albastru |
 | Frână | `Space` | butonul roșu |
+| Schimbă ora | `T` | atinge ceasul |
 | Cameră | trage cu mouse-ul, rotița = zoom | trage pe ecran |
 
 ## Rulare locală

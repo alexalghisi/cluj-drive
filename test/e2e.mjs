@@ -121,6 +121,20 @@ try {
   assert.match(await page.$eval('#money', (e) => e.textContent), /lei/);
   assert.match(await page.$eval('#mission', (e) => e.textContent), /Livrare: .+ m/);
 
+  // day/night: T jumps three hours; at night the windows and lamps glow and people walk the streets
+  const cycle = await page.evaluate(() => {
+    const g = window.clujDrive, day = g.world.state.night;
+    for (let i = 0; i < 3; i++) window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyT' }));
+    g.step(0.2);
+    return { day, night: g.world.state.night, hour: g.world.state.hour, walkers: g.walkers.filter((w) => w.body.group.visible).length };
+  });
+  assert.ok(cycle.day < 0.1 && cycle.night > 0.9, `night factor ${cycle.day} -> ${cycle.night}`);
+  assert.ok(cycle.walkers > 0, 'pedestrians visible');
+  assert.match(await page.$eval('#clock', (e) => e.textContent), /^\d\d:\d\d$/);
+  await page.screenshot({ path: join(ROOT, 'test/shots/5-night.png') });
+  await page.evaluate(() => { window.clujDrive.world.skip(15); window.clujDrive.step(0.2); });
+  await page.screenshot({ path: join(ROOT, 'test/shots/6-day.png') });
+
   // slow frames lower the render resolution first, then switch shadows off; it never drops below 0.6
   const adapted = await page.evaluate(() => {
     const g = window.clujDrive, start = (g.quality.ratio = 1);
