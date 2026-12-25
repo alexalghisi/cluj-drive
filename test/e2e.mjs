@@ -120,6 +120,17 @@ try {
   assert.ok(paid.total >= 600 && paid.changed, 'delivery paid and a new one started');
   assert.match(await page.$eval('#money', (e) => e.textContent), /lei/);
   assert.match(await page.$eval('#mission', (e) => e.textContent), /Livrare: .+ m/);
+
+  // slow frames lower the render resolution first, then switch shadows off; it never drops below 0.6
+  const adapted = await page.evaluate(() => {
+    const g = window.clujDrive, start = (g.quality.ratio = 1);
+    g.quality.shadows = true;
+    for (let i = 0; i < 60 * 12; i++) g.govern(1 / 20);
+    return { start, ratio: g.quality.ratio, shadows: g.quality.shadows, width: document.getElementById('c').width };
+  });
+  assert.ok(adapted.ratio < adapted.start && adapted.ratio >= 0.6, `ratio ${adapted.start} -> ${adapted.ratio}`);
+  assert.equal(adapted.shadows, false);
+  assert.ok(adapted.width <= 1280 * 0.61);
   await page.close();
 
   // --- phone ---------------------------------------------------------------

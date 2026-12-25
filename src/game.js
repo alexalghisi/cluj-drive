@@ -48,7 +48,9 @@ function start(data) {
   const bounds = worldBounds(120);
   const canvas = $('c');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !TOUCH, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, TOUCH ? 1.5 : 2));
+  const MAX_RATIO = Math.min(devicePixelRatio || 1, 2);
+  const quality = { ratio: Math.min(MAX_RATIO, 1.25), shadows: true };
+  renderer.setPixelRatio(quality.ratio);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.82;
   renderer.shadowMap.enabled = true;
@@ -459,15 +461,40 @@ function start(data) {
     world.update(dt, camera, player.x, player.z);
     updateHud(dt);
   }
+  // Keeps the game smooth on any GPU: lowers the render resolution (then shadows) when frames get slow,
+  // and raises it again when there is headroom.
+  const governor = { time: 0, frames: 0, calm: 0 };
+  function govern(raw) {
+    if (document.hidden || raw > 0.5) { governor.time = governor.frames = 0; return; }
+    governor.time += raw;
+    governor.frames++;
+    if (governor.time < 1) return;
+    const fps = governor.frames / governor.time;
+    governor.time = governor.frames = 0;
+    if (fps < 42 && quality.ratio > 0.6) {
+      quality.ratio = Math.max(0.6, quality.ratio * (fps < 25 ? 0.7 : 0.85));
+      governor.calm = 0;
+    } else if (fps < 30 && quality.shadows) {
+      quality.shadows = false;
+      world.setShadows(false);
+    } else if (fps > 57 && quality.ratio < MAX_RATIO && ++governor.calm >= 4) {
+      quality.ratio = Math.min(MAX_RATIO, quality.ratio * 1.12);
+      governor.calm = 0;
+    } else return;
+    renderer.setPixelRatio(quality.ratio);
+    resize();
+  }
   function frame() {
-    update(Math.min(clock.getDelta(), 0.05));
+    const raw = clock.getDelta();
+    govern(raw);
+    update(Math.min(raw, 0.05));
     renderer.render(scene, camera);
     requestAnimationFrame(frame);
   }
 
   // Small read-only/debug surface used by the automated end-to-end test.
   window.clujDrive = {
-    player, cars, pickups, keys, blocked, toggleCar, counts: {
+    player, cars, pickups, keys, blocked, toggleCar, quality, govern, counts: {
       buildings: data.buildings.length, roads: data.roads.length, trees: data.trees.length, nodes: nodes.length,
     },
     get mission() { return mission; },

@@ -378,7 +378,7 @@ function buildTrees(trees, greens, bounds, maxTrees) {
     }
   }
   const items = spots.slice(0, maxTrees).map(([x, z]) => [x, z, rnd() * 6.28, 0.8 + rnd() * 0.7, rnd()]);
-  const blob = (r, x, y, z) => new THREE.IcosahedronGeometry(r, 1).translate(x, y, z);
+  const blob = (r, x, y, z) => new THREE.IcosahedronGeometry(r, 0).translate(x, y, z);
   const crown = merge([blob(2.3, 0, 5.2, 0), blob(1.7, 1.3, 4.4, 0.5), blob(1.6, -1.1, 4.6, -0.7), blob(1.5, 0.2, 6.6, 0.3), blob(1.4, -0.3, 4.3, 1.2)]);
   const trunk = new THREE.CylinderGeometry(0.2, 0.34, 4, 7).translate(0, 2, 0);
   return [
@@ -486,10 +486,17 @@ export function buildWorld(scene, data, bounds, { mobile = false, renderer } = {
   for (const m of buildTrees(data.trees, data.greens, bounds, mobile ? 1500 : 4000)) scene.add(m);
   scene.add(buildLamps(data.roads, bounds, mobile ? 500 : 1500));
 
-  let time = 0;
+  // Shadows are the most expensive pass: redraw the shadow map every other frame only.
+  if (renderer) renderer.shadowMap.autoUpdate = false;
+  let time = 0, tick = 0;
   return {
+    setShadows(on) {
+      sun.castShadow = on;
+      if (renderer) renderer.shadowMap.needsUpdate = true;
+    },
     update(dt, camera, x, z) {
       time += dt;
+      if (renderer && tick++ % 2 === 0) renderer.shadowMap.needsUpdate = true;
       sky.material.uniforms.time.value = time;
       sky.position.copy(camera.position);
       ripples.offset.set(time * 0.012, time * 0.02);
