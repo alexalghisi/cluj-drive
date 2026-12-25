@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { parseOSM, overpassQuery, worldBounds, Grid, pointInPoly, distToSeg, buildGraph } from './geo.js';
 import { buildWorld, makeCar, makePerson, makeBeacon, makePickup } from './world.js';
 
+const JACKETS = ['#8f2d2d', '#2f6b45', '#6b4a8f', '#b0872b', '#3a3f4a', '#c9c4b8', '#1f6f7a', '#a34a7a'];
+
 const $ = (id) => document.getElementById(id);
 const OVERPASS = [
   'https://overpass-api.de/api/interpreter',
@@ -152,6 +154,43 @@ function start(data) {
     car.h = lerpAngle(car.h, Math.atan2(ux, uz), Math.min(1, 6 * dt));
   }
 
+  // Headlights of the car the player drives, switched on after dusk.
+  const headlight = new THREE.SpotLight('#fff0d0', 0, 80, 0.6, 0.6, 1.5);
+  scene.add(headlight, headlight.target);
+
+  // ---- pedestrians -----------------------------------------------------------
+  const walkers = [];
+  for (let i = 0; i < (TOUCH ? 12 : 26); i++) {
+    const n = pick(nodes);
+    const body = makePerson(pick(JACKETS), i % 3 ? '#25262d' : '#4a5568');
+    scene.add(body.group);
+    walkers.push({ body, route: routeFrom(n), side: i % 2 ? 1 : -1, step: Math.random() * 6 });
+  }
+  function walkAI(w, dt) {
+    const r = w.route;
+    const A = graph.get(r.a), B = graph.get(r.b);
+    const dx = B.x - A.x, dz = B.z - A.z, len = Math.hypot(dx, dz) || 1, ux = dx / len, uz = dz / len;
+    r.t += 1.35 * dt;
+    if (r.t >= len) {
+      const onward = B.out.filter((id) => inBounds(graph.get(id)));
+      if (onward.length) Object.assign(r, { a: r.b, b: pick(onward), t: 0 });
+      else Object.assign(r, routeFrom(pick(nodes)));
+      return;
+    }
+    const x = A.x + ux * r.t - uz * 5 * w.side, z = A.z + uz * r.t + ux * 5 * w.side;
+    const g = w.body.group;
+    g.visible = Math.hypot(x - player.x, z - player.z) < 170 && !insideBuilding(x, z);
+    if (!g.visible) return;
+    g.position.set(x, 0, z);
+    g.rotation.y = lerpAngle(g.rotation.y, Math.atan2(ux, uz), Math.min(1, 5 * dt));
+    w.step += dt * 5.2;
+    const swing = Math.sin(w.step) * 0.55;
+    w.body.legs[0].rotation.x = swing;
+    w.body.legs[1].rotation.x = -swing;
+    w.body.arms[0].rotation.x = -swing * 0.7;
+    w.body.arms[1].rotation.x = swing * 0.7;
+  }
+
   // ---- pickups + delivery missions ------------------------------------------
   const pickups = [];
   for (let i = 0; i < 60; i++) {
@@ -185,6 +224,7 @@ function start(data) {
     if (e.repeat) return;
     keys.add(e.code);
     if (e.code === 'KeyF' || e.code === 'Enter') toggleCar();
+    if (e.code === 'KeyT') world.skip(3);
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
   addEventListener('blur', () => keys.clear());
@@ -316,7 +356,8 @@ function start(data) {
   }
 
   // ---- HUD -----------------------------------------------------------------
-  const hud = { money: $('money'), street: $('street'), mission: $('mission'), speed: $('speed'), hint: $('hint'), toast: $('toast'), act: $('btnAct') };
+  const hud = { clock: $('clock'), money: $('money'), street: $('street'), mission: $('mission'), speed: $('speed'), hint: $('hint'), toast: $('toast'), act: $('btnAct') };
+  hud.clock.addEventListener('pointerdown', (e) => { e.preventDefault(); world.skip(3); });
   let toastTimer = 0;
   function toast(text) {
     hud.toast.textContent = text;
@@ -405,6 +446,8 @@ function start(data) {
     hudClock = 0.12;
     hud.money.textContent = player.money.toLocaleString('ro-RO') + ' lei';
     hud.street.textContent = streetAt(player.x, player.z);
+    const h = world.state.hour;
+    hud.clock.textContent = `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
     const d = Math.round(Math.hypot(mission.x - player.x, mission.z - player.z));
     hud.mission.innerHTML = '';
     hud.mission.append('Livrare: ', Object.assign(document.createElement('b'), { textContent: mission.name }), ` · ${d} m`);
@@ -412,7 +455,7 @@ function start(data) {
     brakeBtn.hidden = !player.car;
     if (player.car) hud.speed.firstElementChild.textContent = Math.round(Math.abs(player.car.speed) * 3.6);
     hud.act.textContent = player.car ? 'Coboară' : 'Urcă';
-    hud.hint.textContent = player.car ? 'F — coboară · Space — frână' : nearestCar() ? 'F — urcă în mașină' : '';
+    hud.hint.textContent = player.car ? 'F — coboară · Space — frână · T — ora' : nearestCar() ? 'F — urcă în mașină' : '';
     drawMap();
   }
 
@@ -427,6 +470,14 @@ function start(data) {
       if (c.ai) driveAI(c, dt);
       c.mesh.position.set(c.x, 0, c.z);
       c.mesh.rotation.y = c.h;
+    }
+    for (const w of walkers) walkAI(w, dt);
+    const lights = player.car ? Math.min(1, world.state.night * 3) : 0;
+    headlight.intensity = 1400 * lights;
+    if (lights) {
+      const c = player.car, fx = Math.sin(c.h), fz = Math.cos(c.h);
+      headlight.position.set(c.x + fx * 1.9, 0.9, c.z + fz * 1.9);
+      headlight.target.position.set(c.x + fx * 30, 0, c.z + fz * 30);
     }
     person.group.position.set(player.x, 0, player.z);
     person.group.rotation.y = player.yaw;
@@ -494,7 +545,7 @@ function start(data) {
 
   // Small read-only/debug surface used by the automated end-to-end test.
   window.clujDrive = {
-    player, cars, pickups, keys, blocked, toggleCar, quality, govern, counts: {
+    player, cars, pickups, keys, blocked, toggleCar, quality, govern, world, walkers, counts: {
       buildings: data.buildings.length, roads: data.roads.length, trees: data.trees.length, nodes: nodes.length,
     },
     get mission() { return mission; },
