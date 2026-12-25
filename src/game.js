@@ -49,8 +49,12 @@ function start(data) {
   const canvas = $('c');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !TOUCH, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, TOUCH ? 1.5 : 2));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.82;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(62, 1, 0.8, 1800);
+  const camera = new THREE.PerspectiveCamera(62, 1, 0.8, 2400);
   const resize = () => {
     renderer.setSize(innerWidth, innerHeight, false);
     camera.aspect = innerWidth / innerHeight;
@@ -59,7 +63,7 @@ function start(data) {
   addEventListener('resize', resize);
   resize();
 
-  buildWorld(scene, data, bounds, { mobile: TOUCH });
+  const world = buildWorld(scene, data, bounds, { mobile: TOUCH, renderer });
 
   // ---- spatial indexes -------------------------------------------------
   const buildingGrid = new Grid(32);
@@ -452,6 +456,7 @@ function start(data) {
     const dist = player.car ? camDist + 3.5 : camDist, cp = Math.cos(camPitch);
     camera.position.set(player.x + Math.sin(camYaw) * dist * cp, 1.5 + Math.sin(camPitch) * dist, player.z + Math.cos(camYaw) * dist * cp);
     camera.lookAt(player.x, 1.5, player.z);
+    world.update(dt, camera, player.x, player.z);
     updateHud(dt);
   }
   function frame() {
