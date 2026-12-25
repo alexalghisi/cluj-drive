@@ -4,7 +4,7 @@ Joc 3D open-world în browser, pe harta reală a centrului Cluj-Napoca. Străzil
 
 **Joacă acum: https://alexalghisi.github.io/cluj-drive/**
 
-![Cluj Drive](docs/preview.png)
+![Cluj Drive](docs/preview.jpg)
 
 ## Ce poți face
 
