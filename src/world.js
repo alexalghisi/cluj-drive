@@ -218,6 +218,43 @@ const tileTexture = () => canvasTexture(128, 128, (g, w, h) => {
   }
 });
 
+/** A cluster of leaves on a transparent background; used on the cards that make up a tree crown. */
+const leafTexture = () => canvasTexture(256, 256, (g) => {
+  let seed = 99;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 420; i++) {
+    const a = rnd() * 6.283, r = Math.sqrt(rnd()) * 112, depth = i / 420;
+    g.save();
+    g.translate(128 + Math.cos(a) * r, 128 + Math.sin(a) * r * 0.92);
+    g.rotate(rnd() * 6.283);
+    g.fillStyle = `hsl(${88 + rnd() * 30}, ${38 + rnd() * 22}%, ${14 + depth * 26 + rnd() * 8}%)`;
+    g.beginPath();
+    g.ellipse(0, 0, 9 + rnd() * 6, 4 + rnd() * 3, 0, 0, 6.283);
+    g.fill();
+    g.restore();
+  }
+});
+
+const barkTexture = () => canvasTexture(64, 128, (g, w, h) => {
+  speckle(g, w, h, [96, 76, 58], 26);
+  g.strokeStyle = 'rgba(30,20,12,.55)';
+  for (let i = 0; i < 16; i++) {
+    g.lineWidth = 1 + (i % 3);
+    g.beginPath();
+    g.moveTo((i * 37) % w, 0);
+    g.bezierCurveTo(((i * 37) % w) + 5, h * 0.3, ((i * 37) % w) - 5, h * 0.7, ((i * 53) % w), h);
+    g.stroke();
+  }
+});
+
+const contactShadowTexture = () => canvasTexture(64, 128, (g) => {
+  g.filter = 'blur(9px)';
+  g.fillStyle = '#000';
+  g.beginPath();
+  g.roundRect(15, 18, 34, 92, 12);
+  g.fill();
+});
+
 const glowTexture = () => canvasTexture(64, 64, (g) => {
   const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   r.addColorStop(0, 'rgba(255,255,255,1)');
@@ -310,15 +347,18 @@ function flatGeometry(P, I, uvScale) {
 }
 
 function merge(geometries) {
-  const P = [], N = [];
+  const P = [], N = [], U = [];
+  const withUv = geometries.every((g) => g.attributes.uv);
   for (const src of geometries) {
     const g = src.index ? src.toNonIndexed() : src;
     P.push(...g.attributes.position.array);
     N.push(...g.attributes.normal.array);
+    if (withUv) U.push(...g.attributes.uv.array);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  if (withUv) g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
   return g;
 }
 
@@ -482,10 +522,54 @@ function instanced(geometry, material, items, tint) {
     q.setFromAxisAngle(up, angle);
     s.set(scale, scale, scale);
     mesh.setMatrixAt(i, m.compose(p, q, s));
-    if (tint) mesh.setColorAt(i, c.setHSL(0.26 + hue * 0.07, 0.62, 0.13 + hue * 0.09));
+    if (tint) mesh.setColorAt(i, c.setHSL(0.18 + hue * 0.14, 0.3, 0.62 + ((hue * 7) % 1) * 0.3));
   });
   mesh.castShadow = true;
   return mesh;
+}
+
+/** Crown made of leaf cards scattered over an ellipsoid, shaded with outward normals so it reads as one soft volume. */
+function crownGeometry(seed, rx, ry, cy, cards) {
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const P = [], N = [], U = [], I = [];
+  const q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), n = new THREE.Vector3();
+  for (let k = 0; k < cards; k++) {
+    const a = rnd() * 6.283, b = Math.acos(rnd() * 1.7 - 0.7), f = 0.45 + rnd() * 0.55;
+    const cx = Math.sin(b) * Math.cos(a) * rx * f, cyy = Math.cos(b) * ry * f, cz = Math.sin(b) * Math.sin(a) * rx * f;
+    const size = (1.5 + rnd() * 0.9) * (rx / 2.6);
+    q.setFromEuler(e.set(rnd() * 6.283, rnd() * 6.283, rnd() * 6.283));
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => v.set(x * size, y * size, 0).applyQuaternion(q).clone().add(new THREE.Vector3(cx, cyy, cz)));
+    // Both windings, so the card shows from either side while keeping the same outward normal.
+    for (const order of [[0, 1, 2, 3], [1, 0, 3, 2]]) {
+      const base = P.length / 3;
+      for (const c of order) {
+        const p = corners[c];
+        P.push(p.x, p.y + cy, p.z);
+        n.set(p.x, p.y * 0.8 + ry * 0.45, p.z).normalize();
+        N.push(n.x, n.y, n.z);
+        U.push(c === 0 || c === 3 ? 0 : 1, c < 2 ? 0 : 1);
+      }
+      I.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+  g.setIndex(I);
+  return g;
+}
+
+function trunkGeometry(height, radius, spread) {
+  const limb = (len, r, tilt, turn, y) => new THREE.CylinderGeometry(r * 0.45, r, len, 6).translate(0, len / 2, 0).rotateZ(tilt).rotateY(turn).translate(0, y, 0);
+  return merge([
+    new THREE.CylinderGeometry(radius * 0.55, radius, height, 9).translate(0, height / 2, 0),
+    new THREE.CylinderGeometry(radius * 1.5, radius * 1.7, 0.3, 9).translate(0, 0.1, 0),
+    limb(2.6, radius * 0.5, 0.75 * spread, 0.4, height * 0.72),
+    limb(2.4, radius * 0.45, 0.7 * spread, 2.5, height * 0.8),
+    limb(2.2, radius * 0.42, 0.8 * spread, 4.5, height * 0.66),
+    limb(2.4, radius * 0.4, 0.15, 1, height * 0.95),
+  ]);
 }
 
 function buildTrees(trees, greens, bounds, maxTrees) {
@@ -504,14 +588,26 @@ function buildTrees(trees, greens, bounds, maxTrees) {
       if (inside(p) && pointInPoly(p[0], p[1], g.pts)) spots.push(p);
     }
   }
-  const items = spots.slice(0, maxTrees).map(([x, z]) => [x, z, rnd() * 6.28, 0.8 + rnd() * 0.7, rnd()]);
-  const blob = (r, x, y, z) => new THREE.IcosahedronGeometry(r, 0).translate(x, y, z);
-  const crown = merge([blob(2.3, 0, 5.2, 0), blob(1.7, 1.3, 4.4, 0.5), blob(1.6, -1.1, 4.6, -0.7), blob(1.5, 0.2, 6.6, 0.3), blob(1.4, -0.3, 4.3, 1.2)]);
-  const trunk = new THREE.CylinderGeometry(0.2, 0.34, 4, 7).translate(0, 2, 0);
-  return [
-    instanced(trunk, new THREE.MeshStandardMaterial({ color: '#4f3c2b', roughness: 1 }), items),
-    instanced(crown, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95, flatShading: true }), items, true),
+  const items = spots.slice(0, maxTrees).map(([x, z]) => [x, z, rnd() * 6.28, 0.8 + rnd() * 0.6, rnd()]);
+  const leaves = leafTexture();
+  const foliage = new THREE.MeshStandardMaterial({ map: leaves, alphaTest: 0.42, roughness: 0.9, metalness: 0 });
+  const foliageDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leaves, alphaTest: 0.42 });
+  const bark = new THREE.MeshStandardMaterial({ map: barkTexture(), roughness: 1 });
+  // Three species: a wide lime/chestnut, a tall narrow poplar and a smaller round one.
+  const species = [
+    { trunk: trunkGeometry(4.4, 0.34, 1), crown: crownGeometry(11, 3.3, 2.7, 6.6, 26) },
+    { trunk: trunkGeometry(5.2, 0.26, 0.45), crown: crownGeometry(23, 1.9, 4.2, 7.4, 24) },
+    { trunk: trunkGeometry(3.4, 0.24, 0.9), crown: crownGeometry(37, 2.4, 2.1, 5.0, 20) },
   ];
+  const out = [];
+  species.forEach((sp, k) => {
+    const group = items.filter((_, i) => i % 5 === k * 2 || (k === 0 && i % 5 % 2 === 1));
+    if (!group.length) return;
+    const crown = instanced(sp.crown, foliage, group, true);
+    crown.customDepthMaterial = foliageDepth;
+    out.push(instanced(sp.trunk, bark, group), crown);
+  });
+  return out;
 }
 
 /** Street lamps along drivable streets, with glowing heads, halos and light pools for the night. */
@@ -732,12 +828,19 @@ export function buildWorld(scene, data, bounds, { mobile = false, renderer, hour
 }
 
 // ---- vehicles and people -------------------------------------------------------------
-const CAR_PAINT = ['#a81f25', '#e8e8e4', '#17181c', '#22529a', '#8b9096', '#d49a12', '#275f3d', '#5a1f6b', '#c8cdd2'];
-let carParts = null;
+const CAR_PAINT = ['#8f1218', '#e6e6e2', '#0f1012', '#1c4686', '#7d838a', '#b8860b', '#1f4f33', '#3c3f46', '#b9bec4', '#6b1420'];
+const CAR_MODELS = [
+  { name: 'sedan', hl: 2.15, belt: 0.98, roof: 1.44, cf: 1.0, wf: 0.42, wr: -0.9, cr: -1.66, wheelX: 1.36, r: 0.33 },
+  { name: 'hatchback', hl: 1.95, belt: 0.98, roof: 1.47, cf: 0.86, wf: 0.3, wr: -1.4, cr: -1.86, wheelX: 1.22, r: 0.32 },
+  { name: 'suv', hl: 2.25, belt: 1.14, roof: 1.74, cf: 1.08, wf: 0.6, wr: -1.72, cr: -2.12, wheelX: 1.4, r: 0.39 },
+];
+const TRACK = 0.8;
+let carKit = null;
 
-function profile(points, depth, bevel) {
-  const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
-  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2 });
+function extrude(shape, depth, bevel) {
+  const g = new THREE.ExtrudeGeometry(shape, {
+    depth, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 4, curveSegments: 10,
+  });
   return g.translate(0, 0, -depth / 2).rotateY(-Math.PI / 2);
 }
 
@@ -747,56 +850,129 @@ function mergeColored(parts) {
   const C = [], col = new THREE.Color();
   for (const [geometry, color] of parts) {
     col.set(color);
-    const n = (geometry.index ? geometry.index.count : geometry.attributes.position.count);
+    const n = geometry.index ? geometry.index.count : geometry.attributes.position.count;
     for (let i = 0; i < n; i++) C.push(col.r, col.g, col.b);
   }
   g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
   return g;
 }
 
-function buildCarParts() {
-  const disc = (r, w, x, z) => new THREE.CylinderGeometry(r, r, w, 16).rotateZ(Math.PI / 2).translate(x, 0.34, z);
-  const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
-  const detail = [];
-  for (const x of [-0.88, 0.88]) {
-    for (const z of [1.36, -1.36]) {
-      detail.push([disc(0.34, 0.24, x, z), '#101010'], [disc(0.2, 0.26, x, z), '#b9bcc0'], [disc(0.07, 0.28, x, z), '#2a2a2a']);
-    }
-  }
-  detail.push(
-    [box(1.84, 0.2, 0.16, 0, 0.44, 2.14), '#1a1a1c'], [box(1.84, 0.2, 0.16, 0, 0.44, -2.14), '#1a1a1c'],
-    [box(0.9, 0.16, 0.05, 0, 0.72, 2.2), '#0c0c0d'], [box(1.78, 0.08, 4.0, 0, 0.36, 0), '#1a1a1c'],
-    [box(0.52, 0.12, 0.03, 0, 0.5, 2.23), '#f4f4f4'], [box(0.52, 0.12, 0.03, 0, 0.5, -2.23), '#f4f4f4'],
-    [box(0.07, 0.5, 0.07, -0.74, 1.17, 0.66), '#141414'], [box(0.07, 0.5, 0.07, 0.74, 1.17, 0.66), '#141414'],
-    [box(0.05, 0.46, 0.07, -0.78, 1.17, -0.3), '#141414'], [box(0.05, 0.46, 0.07, 0.78, 1.17, -0.3), '#141414'],
-  );
+const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+
+/** Body with rounded bumpers, a curved bonnet and real wheel arches, a glass cabin with painted pillars, and trim. */
+function carModel(m) {
+  const { hl, belt, roof, cf, wf, wr, cr, wheelX, r } = m;
+  const arch = r + 0.09, low = r * 0.82;
+  const body = new THREE.Shape();
+  body.moveTo(-hl + 0.08, low);
+  body.lineTo(-wheelX - arch, low);
+  body.absarc(-wheelX, r + 0.02, arch, Math.PI, 0, true);
+  body.lineTo(wheelX - arch, low);
+  body.absarc(wheelX, r + 0.02, arch, Math.PI, 0, true);
+  body.lineTo(hl - 0.1, low);
+  body.quadraticCurveTo(hl + 0.03, low + 0.02, hl + 0.03, low + 0.22);
+  body.lineTo(hl, belt - 0.3);
+  body.quadraticCurveTo(hl - 0.04, belt - 0.13, hl - 0.34, belt - 0.1);
+  body.quadraticCurveTo((hl + cf) / 2, belt - 0.02, cf, belt);
+  body.lineTo(cr, belt);
+  body.quadraticCurveTo(-hl + 0.02, belt, -hl - 0.02, belt - 0.16);
+  body.lineTo(-hl - 0.03, low + 0.2);
+  body.quadraticCurveTo(-hl - 0.03, low, -hl + 0.08, low);
+
+  const cabin = new THREE.Shape();
+  cabin.moveTo(cf + 0.04, belt - 0.05);
+  cabin.lineTo(wf + 0.06, roof - 0.07);
+  cabin.quadraticCurveTo(wf, roof, wf - 0.2, roof);
+  cabin.lineTo(wr + 0.2, roof);
+  cabin.quadraticCurveTo(wr, roof, wr - 0.07, roof - 0.08);
+  cabin.lineTo(cr - 0.03, belt - 0.05);
+  cabin.closePath();
+
+  // Side window frames: the cabin outline with the window area cut out, one on each side.
+  const outline = cabin.getPoints(8);
+  const cx = outline.reduce((t, p) => t + p.x, 0) / outline.length, cy = outline.reduce((t, p) => t + p.y, 0) / outline.length;
+  const frame = new THREE.Shape(outline);
+  frame.holes.push(new THREE.Path(outline.map((p) => new THREE.Vector2(cx + (p.x - cx) * 0.9, cy + (p.y - cy) * 0.78)).reverse()));
+  const side = (x) => extrude(frame, 0.05, 0).translate(x, 0, 0);
+  const pillar = (cf + cr) / 2 + 0.1, mid = (wf + wr) / 2;
+
+  const paint = merge([
+    extrude(body, 1.6, 0.11), side(0.775), side(-0.775),
+    box(1.5, 0.05, wf - wr - 0.1, 0, roof + 0.015, mid),
+    box(0.06, roof - belt, 0.09, 0.78, (roof + belt) / 2, pillar), box(0.06, roof - belt, 0.09, -0.78, (roof + belt) / 2, pillar),
+    box(0.2, 0.12, 0.24, 1.0, belt + 0.06, cf - 0.12), box(0.2, 0.12, 0.24, -1.0, belt + 0.06, cf - 0.12),
+  ]);
+  const seam = (z) => [[box(0.012, belt - low - 0.2, 0.025, 0.912, (belt + low) / 2 + 0.02, z), '#090909'], [box(0.012, belt - low - 0.2, 0.025, -0.912, (belt + low) / 2 + 0.02, z), '#090909']];
+  const handle = (z) => [[box(0.03, 0.035, 0.16, 0.915, belt - 0.14, z), '#c9ccd0'], [box(0.03, 0.035, 0.16, -0.915, belt - 0.14, z), '#c9ccd0']];
+  const detail = mergeColored([
+    [box(1.5, 0.34, hl * 2 - 0.5, 0, low + 0.2, 0), '#0b0b0c'],
+    [box(1.78, 0.14, 0.1, 0, low + 0.1, hl + 0.02), '#161617'], [box(1.78, 0.14, 0.1, 0, low + 0.1, -hl - 0.02), '#161617'],
+    [box(1.0, 0.17, 0.05, 0, belt - 0.33, hl + 0.02), '#0a0a0b'], [box(1.04, 0.03, 0.06, 0, belt - 0.23, hl + 0.025), '#c9ccd0'],
+    [box(0.52, 0.12, 0.03, 0, low + 0.24, hl + 0.045), '#f3f3ee'], [box(0.52, 0.12, 0.03, 0, low + 0.3, -hl - 0.045), '#f3f3ee'],
+    [box(1.7, 0.03, 0.03, 0, belt - 0.26, -hl - 0.03), '#c9ccd0'],
+    ...seam(cf - 0.02), ...seam(pillar), ...seam(cr + 0.25), ...handle(pillar + 0.18), ...handle(cr + 0.45),
+  ]);
+  const lamp = (w, x, y, z, color) => [box(w, 0.13, 0.06, x, y, z), color];
+  const lights = mergeColored([
+    lamp(0.46, -0.62, belt - 0.27, hl - 0.01, '#fff6d0'), lamp(0.46, 0.62, belt - 0.27, hl - 0.01, '#fff6d0'),
+    lamp(0.16, -0.76, low + 0.14, hl + 0.03, '#ffb347'), lamp(0.16, 0.76, low + 0.14, hl + 0.03, '#ffb347'),
+    lamp(0.5, -0.6, belt - 0.2, -hl - 0.005, '#e3141a'), lamp(0.5, 0.6, belt - 0.2, -hl - 0.005, '#e3141a'),
+  ]);
+  return { paint, glass: extrude(cabin, 1.44, 0.05), detail, lights, spec: { wheelX, r, track: TRACK } };
+}
+
+function buildCarKit() {
   return {
-    body: merge([
-      profile([[-2.12, 0.34], [2.1, 0.34], [2.14, 0.7], [1.95, 0.85], [0.95, 0.96], [-1.6, 0.99], [-2.08, 0.93], [-2.14, 0.6]], 1.66, 0.07),
-      box(1.5, 0.05, 1.42, 0, 1.44, -0.29),
-      box(0.16, 0.1, 0.2, -0.98, 1.0, 0.8), box(0.16, 0.1, 0.2, 0.98, 1.0, 0.8),
-    ]),
-    glass: profile([[1.0, 0.92], [0.42, 1.4], [-1.0, 1.4], [-1.62, 0.95]], 1.5, 0.05),
-    detail: mergeColored(detail),
-    lights: mergeColored([
-      [box(0.44, 0.13, 0.05, -0.6, 0.74, 2.2), '#fff4c4'], [box(0.44, 0.13, 0.05, 0.6, 0.74, 2.2), '#fff4c4'],
-      [box(0.44, 0.13, 0.05, -0.6, 0.74, -2.2), '#e0141a'], [box(0.44, 0.13, 0.05, 0.6, 0.74, -2.2), '#e0141a'],
-    ]),
-    paint: CAR_PAINT.map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.28, metalness: 0.75 })),
-    glassMat: new THREE.MeshStandardMaterial({ color: '#10161d', roughness: 0.05, metalness: 0.95 }),
-    detailMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.4 }),
-    lightMat: new THREE.MeshBasicMaterial({ vertexColors: true }),
+    models: CAR_MODELS.map(carModel),
+    paints: CAR_PAINT.map((color) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.42, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.06 })),
+    glass: new THREE.MeshStandardMaterial({ color: '#0d1319', roughness: 0.04, metalness: 0.96 }),
+    detail: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.45 }),
+    lights: new THREE.MeshBasicMaterial({ vertexColors: true }),
+    shadowGeo: new THREE.PlaneGeometry(2.7, 5.6).rotateX(-Math.PI / 2).translate(0, 0.26, 0),
+    shadow: new THREE.MeshBasicMaterial({ map: contactShadowTexture(), transparent: true, opacity: 0.62, depthWrite: false }),
   };
 }
 
-/** Sedan, 4.3 m long, front towards +z. */
+/** A sedan, hatchback or SUV with its front towards +z. Wheels are drawn separately by makeWheels(). */
 export function makeCar(i) {
-  const c = (carParts ||= buildCarParts());
+  const kit = (carKit ||= buildCarKit());
+  const model = kit.models[[0, 1, 0, 2, 1][i % 5]];
   const group = new THREE.Group();
-  const body = new THREE.Mesh(c.body, c.paint[i % c.paint.length]);
+  const body = new THREE.Mesh(model.paint, kit.paints[(i * 7) % kit.paints.length]);
   body.castShadow = true;
-  group.add(body, new THREE.Mesh(c.glass, c.glassMat), new THREE.Mesh(c.detail, c.detailMat), new THREE.Mesh(c.lights, c.lightMat));
+  group.add(body, new THREE.Mesh(model.glass, kit.glass), new THREE.Mesh(model.detail, kit.detail), new THREE.Mesh(model.lights, kit.lights), new THREE.Mesh(kit.shadowGeo, kit.shadow));
+  group.userData.spec = model.spec;
   return group;
+}
+
+/** All wheels of all cars in one instanced mesh, so they can spin and steer without extra draw calls. */
+export function makeWheels(carCount) {
+  const disc = (r, w, segments = 22) => new THREE.CylinderGeometry(r, r, w, segments).rotateZ(Math.PI / 2);
+  const parts = [
+    [new THREE.TorusGeometry(0.76, 0.24, 8, 22).rotateY(Math.PI / 2).scale(1.05, 1, 1), '#0d0d0d'],
+    [disc(0.6, 0.2), '#1a1a1b'], [disc(0.56, 0.24, 5), '#c4c7cb'], [disc(0.2, 0.27, 10), '#9a9da1'], [disc(0.08, 0.3, 8), '#222'],
+  ];
+  const mesh = new THREE.InstancedMesh(mergeColored(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.55 }), carCount * 4);
+  mesh.frustumCulled = false;
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), p = new THREE.Vector3(), s = new THREE.Vector3();
+  return {
+    mesh,
+    /** Places the four wheels of car number i; car = { x, z, h, spin, steer, mesh }. */
+    place(i, car) {
+      const { wheelX, r, track } = car.mesh.userData.spec;
+      const cos = Math.cos(car.h), sin = Math.sin(car.h);
+      let k = i * 4;
+      for (const oz of [wheelX, -wheelX]) {
+        for (const ox of [track, -track]) {
+          p.set(car.x + ox * cos + oz * sin, r, car.z - ox * sin + oz * cos);
+          q.setFromEuler(e.set(car.spin, car.h + (oz > 0 ? car.steer : 0), 0));
+          s.set(r, r, r);
+          mesh.setMatrixAt(k++, m.compose(p, q, s));
+        }
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    },
+  };
 }
 
 /** Articulated pedestrian, 1.8 m tall, facing +z. */
