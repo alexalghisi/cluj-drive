@@ -1,0 +1,14 @@
+{
+  "name": "cluj-drive",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "3D open-world browser game on the real map of Cluj-Napoca city centre",
+  "scripts": {
+    "start": "python3 -m http.server 8080",
+    "fixture": "node test/make-fixture.mjs",
+    "test": "node --test test/geo.test.mjs",
+    "e2e": "node test/e2e.mjs"
+  },
+  "license": "MIT"
+}
