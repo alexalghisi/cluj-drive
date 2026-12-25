@@ -130,6 +130,13 @@ try {
   });
   assert.ok(cycle.day < 0.1 && cycle.night > 0.9, `night factor ${cycle.day} -> ${cycle.night}`);
   assert.ok(cycle.walkers > 0, 'pedestrians visible');
+  const nearby = await page.evaluate(() => {
+    const g = window.clujDrive;
+    Object.assign(g.player, { x: 300, z: -300 });
+    g.step(3);
+    return g.walkers.filter((w) => w.body.group.visible && Math.hypot(w.body.group.position.x - g.player.x, w.body.group.position.z - g.player.z) < 170).length;
+  });
+  assert.ok(nearby >= 5, `pedestrians follow the player: ${nearby}`);
   assert.match(await page.$eval('#clock', (e) => e.textContent), /^\d\d:\d\d$/);
   await page.screenshot({ path: join(ROOT, 'test/shots/5-night.png') });
   await page.evaluate(() => { window.clujDrive.world.skip(15); window.clujDrive.step(0.2); });

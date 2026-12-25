@@ -179,7 +179,17 @@ function start(data) {
     }
     const x = A.x + ux * r.t - uz * 5 * w.side, z = A.z + uz * r.t + ux * 5 * w.side;
     const g = w.body.group;
-    g.visible = Math.hypot(x - player.x, z - player.z) < 170 && !insideBuilding(x, z);
+    const far = Math.hypot(x - player.x, z - player.z);
+    if (far > 170) {
+      // Keep the streets around the player alive: move walkers that drifted far away to a nearby street.
+      for (let i = 0; i < 12; i++) {
+        const n = pick(nodes), d = Math.hypot(n.x - player.x, n.z - player.z);
+        if (d > 45 && d < 150) { Object.assign(r, routeFrom(n)); break; }
+      }
+      g.visible = false;
+      return;
+    }
+    g.visible = !insideBuilding(x, z);
     if (!g.visible) return;
     g.position.set(x, 0, z);
     g.rotation.y = lerpAngle(g.rotation.y, Math.atan2(ux, uz), Math.min(1, 5 * dt));
