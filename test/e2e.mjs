@@ -146,6 +146,13 @@ try {
   assert.ok(nearby >= 5, `pedestrians follow the player: ${nearby}`);
   assert.match(await page.$eval('#clock', (e) => e.textContent), /^\d\d:\d\d$/);
   await page.screenshot({ path: join(ROOT, 'test/shots/5-night.png') });
+  // refreshing the sky reflections over and over must not leak GPU memory
+  const leak = await page.evaluate(() => {
+    const g = window.clujDrive;
+    const run = () => { for (let i = 0; i < 20; i++) { g.world.skip(24); g.step(0.05); } return g.memory.textures + g.memory.geometries; };
+    return [run(), run()];
+  });
+  assert.equal(leak[0], leak[1], 'GPU resources stay constant');
   await page.evaluate(() => { window.clujDrive.world.skip(15); window.clujDrive.step(0.2); });
   await page.screenshot({ path: join(ROOT, 'test/shots/6-day.png') });
 

@@ -560,12 +560,22 @@ function start(data) {
 
   // Small read-only/debug surface used by the automated end-to-end test.
   window.clujDrive = {
-    player, cars, pickups, keys, blocked, toggleCar, quality, govern, world, walkers, counts: {
+    player, cars, pickups, keys, blocked, toggleCar, quality, govern, world, walkers, memory: renderer.info.memory, counts: {
       buildings: data.buildings.length, roads: data.roads.length, trees: data.trees.length, nodes: nodes.length,
     },
     get mission() { return mission; },
     step(seconds) { for (let t = 0; t < seconds; t += 1 / 60) update(1 / 60); renderer.render(scene, camera); },
   };
+  // If the GPU resets (driver crash, laptop switching graphics cards) offer a clean restart instead of a frozen picture.
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    $('hud').hidden = true;
+    $('loading').hidden = false;
+    $('play').hidden = true;
+    $('msg').textContent = 'Placa video s-a resetat. Reîncarcă jocul.';
+    $('retry').hidden = false;
+    $('retry').onclick = () => location.reload();
+  });
   renderer.render(scene, camera);
   return () => { clock.getDelta(); frame(); };
 }
